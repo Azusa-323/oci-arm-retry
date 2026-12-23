@@ -16,3 +16,6 @@
 !/查看登录信息.command
 !/查看日志.command
 !/配置微信推送.command
+!/resize.json
+!/编辑扩容配置.command
+!/test_resize.py

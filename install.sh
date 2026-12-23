@@ -11,6 +11,7 @@ fi
 mkdir -p "$dir" "$(dirname "$job")"
 python3 -m venv "$dir/cli"
 "$dir/cli/bin/python" -m pip install -r requirements.txt
+if [[ ! -e "$dir/resize.json" ]]; then cp resize.json "$dir/"; fi
 cp runner.py guard.py daily.py extras.py grab-arm.sh "$dir/"
 touch "$dir/provision.log"
 python3 - "$dir" "$job" <<'PY'

@@ -7,7 +7,14 @@ if test -f state.json; then
  ./cli/bin/python - <<'PY'
 import json
 d=json.load(open('state.json'))
-if d.get('instance'):raise SystemExit('已检测到实例，禁止重复申请')
+if d.get('instance'):
+ import runner
+ plan=runner.stages()
+ if not d.get('marker') or d.get('phase') not in ('complete','resize'):
+  raise SystemExit('无法确认原机身份，禁止重复申请')
+ if d.get('phase')=='complete' and tuple(d.get('current_size',()))==plan[-1]:
+  raise SystemExit('已完成目标规格')
+ d.update(phase='resize',due=0,ip_checks=0)
 if d.get('done'):
  d['done']=False
  d['status']='准备重新检查'

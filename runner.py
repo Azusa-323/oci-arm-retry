@@ -98,6 +98,23 @@ def track(d,instance,marker):
     delay(d,'已提交 1 核 6 GB 创建请求，等待运行后扩容',60)
     notify('已申请 1 核 6 GB，扩容时会重启，请暂缓部署服务')
 
+def stages():
+    cfg=json.loads(Path('resize.json').read_text())
+    if not isinstance(cfg,dict) or set(cfg)!={'stages','allow_paid_resize'} or type(cfg['allow_paid_resize']) is not bool or not isinstance(cfg['stages'],list):
+        raise ValueError('请检查 resize.json 的字段和开关类型')
+    plan=[(1,6)]
+    for item in cfg['stages']:
+        if not isinstance(item,list) or len(item)!=2 or any(type(v) is not int for v in item):
+            raise ValueError('每档必须是两个整数')
+        cpu,ram=item
+        if not (plan[-1][0]<cpu<=4 and plan[-1][1]<ram<=24 and ram<=cpu*6):
+            raise ValueError('扩容规格必须递增且不超过 4 核 24 GB')
+        plan.append((cpu,ram))
+    return [x for x in plan if cfg['allow_paid_resize'] or (x[0]<=2 and x[1]<=12)]
+
+def label(size):
+    return f'{size[0]:g}C{size[1]:g}G'
+
 def resize(d):
     iid=d['instance']
     cfg=oci.config.from_file('config')
@@ -115,30 +132,38 @@ def resize(d):
         if x.lifecycle_state!='RUNNING':
             return finish(d,'实例状态为 '+x.lifecycle_state+'，停止扩容',iid)
         size=(x.shape_config.ocpus,x.shape_config.memory_in_gbs)
-        if not d.get('ip') or size==(2,12):
+        plan=stages()
+        d['current_size']=list(size)
+        if size not in plan:
+            return finish(d,'当前规格不在启用的扩容计划中，已保留原机',iid)
+        final=size==plan[-1]
+        if not d.get('ip') or final:
             ok=extras.login_info(client,cfg,x,d)
             if ok and not d.get('ready_sent'):
                 d['ready_sent']=True
                 save(d)
                 notify('实例已运行，登录信息已保存到本机。扩容可能重启实例。')
-        if size==(2,12):
+        if final:
             if not ok and d.get('ip_checks',0)<6:
                 d['ip_checks']=d.get('ip_checks',0)+1
                 return delay(d,'扩容完成，复查公网 IP',90)
-            if not ok:
-                return finish(d,'扩容完成，公网 IP 请到控制台确认',iid)
+
             d['phase']='complete'
-            return finish(d,'已确认 2 核 12 GB 实例正在运行，任务完成',iid)
-        if size!=(1,6):
-            return finish(d,'实例规格已改变，停止扩容',iid)
+            return finish(d,'已确认 '+label(size)+' 实例正在运行'+('，任务完成' if ok else '，请到控制台确认公网 IP'),iid)
+        target=plan[plan.index(size)+1]
+        if size!=(1,6) and d.get('announced')!=label(size):
+            d['announced']=label(size)
+            notify('已确认 '+label(size)+' 运行，准备扩至 '+label(target)+'，可能重启并产生费用')
+        if stages()!=plan:
+            return delay(d,'扩容配置已更新，重新检查',10)
         M=oci.core.models
-        req=M.UpdateInstanceDetails(shape=x.shape,shape_config=M.UpdateInstanceShapeConfigDetails(ocpus=2,memory_in_gbs=12))
+        req=M.UpdateInstanceDetails(shape=x.shape,shape_config=M.UpdateInstanceShapeConfigDetails(ocpus=target[0],memory_in_gbs=target[1]))
         d['resize_count']+=1
-        d.update(status='扩容中',due=time.time()+300)
+        d.update(status='扩容至 '+label(target),due=time.time()+300)
         save(d)
-        log('第',d['resize_count'],'次原机扩容 1C6G → 2C12G')
+        log('第',d['resize_count'],'次原机扩容',label(size),'→',label(target))
         client.update_instance(iid,req,if_match=response.headers['etag'])
-        return delay(d,'已提交扩容，等待确认运行状态',180)
+        return delay(d,'已提交扩容至 '+label(target)+'，等待确认运行状态',180)
     except oci.exceptions.ServiceError as err:
         log('扩容',err.status,err.code,err.message)
         if 'capacity' in (err.message or '').lower() and err.status>=500:
@@ -146,10 +171,16 @@ def resize(d):
         if err.status in (401,408,412,429) or err.status>=500 or err.code in ('IncorrectState','Conflict'):
             return delay(d,'扩容暂时不可用，先复查原实例',900 if err.status==429 else None)
         return finish(d,'扩容已暂停，请查看日志',iid)
+    except ValueError:
+        return delay(d,'请复查扩容配置',60)
     except (oci.exceptions.RequestException,OSError):
         return delay(d,'网络异常，稍后复查原实例')
 
 def step(d):
+    try:
+        stages()
+    except (ValueError,OSError):
+        return delay(d,'resize.json 无效，暂停提交并等待修正',60)
     expanding=d.get('phase')=='resize'
     if expanding and not d.get('instance'):
         return finish(d,'缺少实例标识，已停止')
@@ -184,7 +215,9 @@ def main():
     d=load()
     save(d)
     daily.refresh(d)
-    log('策略：1C6G → 2C12G，累计申请',sum(d['counts'].values()),d['status'])
+    try: log('扩容计划',' → '.join(map(label,stages())))
+    except (ValueError,OSError): log('请检查 resize.json')
+    log('累计申请',sum(d['counts'].values()),d['status'])
     while not d.get('done'):
         while time.time()<d['due']:
             daily.tick(d)

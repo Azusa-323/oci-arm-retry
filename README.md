@@ -4,6 +4,23 @@
 
 **启动后会实际创建云资源。** 请先核对 [Oracle 免费额度](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) 和账户用量。脚本检查可见实例及卷，无法保证账单为零。[原机扩容可能重启实例](https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/resizinginstances.htm)，建议确认扩容完成后再部署服务。
 
+## 分阶段自动扩容
+
+双击「编辑扩容配置.command」修改本机的 `~/.oci/arm-retry/resize.json`。仓库里的同名文件只在首次安装时复制。保持 JSON 纯文本格式。
+
+```json
+{
+  "stages": [[2, 12], [4, 24]],
+  "allow_paid_resize": false
+}
+```
+
+- 初始申请固定为 1 OCPU、6 GB。每档依次填写 OCPU 和内存 GB，按升序排列，最高支持 4 OCPU、24 GB。空数组只申请初始规格。
+- 默认只执行到 2 核 12 GB。设为 `true` 后启用超出免费上限的档位。**4 核 24 GB 持续运行可能产生费用**，免费账号也可能被拒绝。脚本不会升级账号。每次变更规格都可能重启实例。
+- 每次扩容前重新读取配置。确认实例处于 RUNNING 且已达到上一档，才会提交下一档。缺货时保留原机重试。修改配置不会撤销已提交的请求，也不会自动缩容或消除已经产生的费用。
+- 如果已经在 2 核 12 GB 完成，修改配置后再次双击「启动抢机.command」。脚本只会复查带有原任务标签的同一台实例。不要删除 state.json。
+- 运行 `~/.oci/arm-retry/cli/bin/python -B test_resize.py` 可在仓库目录执行离线模拟测试。
+
 ## 运行策略
 
 - 每轮依次尝试可用域。明确缺货时切换到下一个域，全部缺货后随机等待 480～600 秒。每轮有 5% 概率再等 15～45 分钟。
