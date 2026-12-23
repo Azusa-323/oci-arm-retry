@@ -22,6 +22,9 @@ def load():
 
 def notify(msg):
     extras.push(msg)
+    if sys.platform!='darwin':
+        log('通知',msg)
+        return
     try:
         subprocess.run(['/usr/bin/osascript','-e','display notification "'+msg+'" with title "甲骨文云 · 凤凰城" sound name "Glass"'],check=True,timeout=15)
     except Exception as err:

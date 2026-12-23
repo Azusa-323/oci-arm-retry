@@ -19,3 +19,9 @@
 !/resize.json
 !/编辑扩容配置.command
 !/test_resize.py
+!/ubuntu/
+/ubuntu/*
+!/ubuntu/README.md
+!/ubuntu/install.sh
+!/ubuntu/oci-arm-retry.service
+!/ubuntu/remote.sh

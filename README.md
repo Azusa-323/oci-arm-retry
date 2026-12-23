@@ -1,8 +1,20 @@
-# OCI ARM Retry · macOS
+# OCI ARM Retry · macOS / Ubuntu
 
-在 macOS 上轮询 Oracle Cloud 凤凰城区域的 Ampere A1 容量。先申请一台 1 OCPU、6 GB 内存的 Ubuntu 24.04 ARM 实例，运行后尝试在同一台机器上扩到 2 OCPU、12 GB。启动盘为 50 GB，分配公网 IPv4。
+在 macOS 或 Ubuntu 上轮询 Oracle Cloud 凤凰城区域的 Ampere A1 容量。先申请一台 1 OCPU、6 GB 内存的 Ubuntu 24.04 ARM 实例，运行后尝试在同一台机器上扩到 2 OCPU、12 GB。启动盘为 50 GB，分配公网 IPv4。
 
 **启动后会实际创建云资源。** 请先核对 [Oracle 免费额度](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) 和账户用量。脚本检查可见实例及卷，无法保证账单为零。[原机扩容可能重启实例](https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/resizinginstances.htm)，建议确认扩容完成后再部署服务。
+
+## Ubuntu 服务器
+
+参见 [Ubuntu 安装、迁移和 SSH 管理](ubuntu/README.md)。服务器使用 systemd 开机自启，Mac 关机后仍可运行。两端共用同一份 Python 代码，请只运行一个任务。
+
+登录服务器后实时查看日志和检查服务状态。
+
+```bash
+tail -n 50 -F ~/.oci/arm-retry/provision.log
+# 按 Ctrl+C 退出日志查看
+systemctl status oci-arm-retry --no-pager
+```
 
 ## 分阶段自动扩容
 
@@ -26,9 +38,9 @@
 - 每轮依次尝试可用域。明确缺货时切换到下一个域，全部缺货后随机等待 480～600 秒。每轮有 5% 概率再等 15～45 分钟。
 - 创建超时会保留请求参数和重试令牌。收到创建限流响应后等待 15 分钟。请求结果超过 23 小时仍未确认时暂停。
 - 实例创建后按 ID 和任务标签核验身份。扩容缺货时保留原机，通常隔 270～330 秒再试。确认目标规格正在运行后结束。
-- 通过 macOS LaunchAgent 在用户登录后运行。关机或睡眠时暂停。不要在多台电脑上同时运行同一账号的任务。
+- Mac 通过 LaunchAgent 在用户登录后运行，关机或睡眠时暂停。Ubuntu 使用 systemd。不要在多台电脑上同时运行同一账号的任务。
 
-## 首次安装
+## macOS 首次安装
 
 需要 macOS、Python 3、可使用 OCI API 的账号，以及主区域 us-phoenix-1 下根区间中的区域性公网子网。默认子网名称为 `public subnet-vcn-arm-free`，如名称不同请先编辑 guard.py。脚本不创建网络或开放端口。账号需要相应的区间、实例、存储、镜像、虚拟网络查询权限及实例创建与更新权限。
 
@@ -45,7 +57,7 @@ ssh-keygen -t ed25519 -f login
 
 检查输出中的区域、网络与资源。检查命令只读，输出可能包含账户标识，请勿公开。确认后回到仓库目录，双击「启动抢机.command」。停止任务会关闭登录自启，已创建的实例仍会保留。
 
-## 管理和通知
+## macOS 管理和通知
 
 | 文件 | 作用 |
 | --- | --- |

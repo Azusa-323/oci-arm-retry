@@ -1,0 +1,25 @@
+[Unit]
+Description=OCI ARM instance retry and resize
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=1800
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/.oci/arm-retry
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/home/ubuntu/.oci/arm-retry/cli/bin/python -u runner.py
+Restart=on-failure
+RestartSec=90
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/.oci/arm-retry
+StandardOutput=append:/home/ubuntu/.oci/arm-retry/provision.log
+StandardError=inherit
+[Install]
+WantedBy=multi-user.target
